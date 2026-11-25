@@ -174,9 +174,11 @@ userInput.addEventListener("keydown", function (event) {
     }
 });
 
-
 function sendSuggestion(question) {
+    document.querySelector(".suggested-questions").style.display = "none";
+
     document.getElementById("user-input").value = question;
     sendMessage();
 }
+
 
