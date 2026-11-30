@@ -7,6 +7,16 @@ const userInput = document.getElementById("user-input");
 const sendBtn = document.getElementById("send-btn");
 const chatMessages = document.getElementById("chat-messages");
 
+// Chat usage limit
+const MAX_QUESTIONS = 10;
+const CHAT_COUNT_KEY = "sca_chat_count";
+
+localStorage.getItem(CHAT_COUNT_KEY) ;
+localStorage.getItem(CHAT_COUNT_KEY);
+let chatCount = 0;
+
+let isSending = false;
+
 // Open chat
 // Toggle chat window
 chatToggle.addEventListener("click", function () {
@@ -97,10 +107,25 @@ function formatBotResponse(text) {
 
 
 // Send message
+
 async function sendMessage() {
     const message = userInput.value.trim();
 
-    if (message === "") return;
+    if (message === "" || isSending) return;
+
+    // Check question limit
+    if (chatCount >= MAX_QUESTIONS) {
+        const limitMessage = document.createElement("div");
+        limitMessage.classList.add("bot-message");
+        limitMessage.textContent =
+            "You have reached the maximum limit of 10 questions.";
+        chatMessages.appendChild(limitMessage);
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+        return;
+    }
+
+    isSending = true;
+    sendBtn.disabled = true;
 
     // User message
     const messageDiv = document.createElement("div");
@@ -120,15 +145,18 @@ async function sendMessage() {
     chatMessages.appendChild(thinkingMessage);
 
     try {
-        const response = await fetch("https://sca-institute-chatbot-2.onrender.com/chat", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                question: message
-            })
-        });
+        const response = await fetch(
+            "https://sca-institute-chatbot-2.onrender.com/chat",
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    question: message
+                })
+            }
+        );
 
         if (!response.ok) {
             throw new Error("Server error: " + response.status);
@@ -137,6 +165,10 @@ async function sendMessage() {
         const data = await response.json();
 
         thinkingMessage.remove();
+
+        // Increase question count after successful response
+        chatCount++;
+        localStorage.setItem(CHAT_COUNT_KEY, chatCount);
 
         // Bot response
         const botMessage = document.createElement("div");
@@ -147,6 +179,17 @@ async function sendMessage() {
         );
 
         chatMessages.appendChild(botMessage);
+
+        // Show remaining questions
+        if (chatCount >= MAX_QUESTIONS) {
+            const limitMessage = document.createElement("div");
+            limitMessage.classList.add("bot-message");
+            limitMessage.textContent =
+                "You have reached your maximum limit of 10 questions.";
+
+            chatMessages.appendChild(limitMessage);
+        }
+
         chatMessages.scrollTop = chatMessages.scrollHeight;
 
     } catch (error) {
@@ -160,6 +203,10 @@ async function sendMessage() {
             "Sorry, something went wrong. Please try again.";
 
         chatMessages.appendChild(errorMessage);
+
+    } finally {
+        isSending = false;
+        sendBtn.disabled = false;
     }
 }
 
