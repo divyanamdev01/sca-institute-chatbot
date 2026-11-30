@@ -20,3 +20,6 @@ __pycache__/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Website monitoring state
+backend/data/website_state.json

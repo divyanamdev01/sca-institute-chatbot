@@ -325,3 +325,26 @@ body {
 .suggested-questions button:hover {
     background: #0157f5;
 }
+/* Microphone Button */
+#mic-btn {
+    width: 42px;
+    min-width: 42px;
+    padding: 8px;
+    background: #e4eef9;
+    color: #1846c4;
+    border: 1px solid #1846c4;
+    border-radius: 8px;
+    font-size: 18px;
+    cursor: pointer;
+}
+
+#mic-btn:hover {
+    background: #d1e2f5;
+}
+
+/* Microphone Active State */
+#mic-btn.listening {
+    background: #dc2626;
+    color: white;
+    border-color: #dc2626;
+}

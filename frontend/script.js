@@ -5,35 +5,27 @@ const closeChat = document.getElementById("close-chat");
 
 const userInput = document.getElementById("user-input");
 const sendBtn = document.getElementById("send-btn");
+const micBtn = document.getElementById("mic-btn");
 const chatMessages = document.getElementById("chat-messages");
 
 // Chat usage limit
 const MAX_QUESTIONS = 10;
 const CHAT_COUNT_KEY = "sca_chat_count";
-
-localStorage.getItem(CHAT_COUNT_KEY) ;
-localStorage.getItem(CHAT_COUNT_KEY);
 let chatCount = 0;
 
 let isSending = false;
 
-// Open chat
-// Toggle chat window
+// Open / Close chat
 chatToggle.addEventListener("click", function () {
-    if (chatWindow.style.display === "flex") {
-        chatWindow.style.display = "none";
-    } else {
-        chatWindow.style.display = "flex";
-    }
+    chatWindow.style.display =
+        chatWindow.style.display === "flex" ? "none" : "flex";
 });
 
-// Close chat
 closeChat.addEventListener("click", function () {
     chatWindow.style.display = "none";
 });
 
-// Simple Markdown formatter
-
+// HTML escape
 function escapeHTML(text) {
     return text
         .replace(/&/g, "&amp;")
@@ -43,6 +35,7 @@ function escapeHTML(text) {
         .replace(/'/g, "&#039;");
 }
 
+// Format bot response
 function formatBotResponse(text) {
     const lines = text.replace(/\r\n/g, "\n").split("\n");
 
@@ -58,10 +51,13 @@ function formatBotResponse(text) {
 
     function closeList() {
         if (listItems.length > 0) {
-            result.push("<ul>" + listItems.map(
-                item => `<li>${formatInline(item)}</li>`
-            ).join("") + "</ul>");
-
+            result.push(
+                "<ul>" +
+                listItems.map(item =>
+                    `<li>${formatInline(item)}</li>`
+                ).join("") +
+                "</ul>"
+            );
             listItems = [];
         }
     }
@@ -69,13 +65,11 @@ function formatBotResponse(text) {
     for (const line of lines) {
         const trimmed = line.trim();
 
-        // Ignore empty lines
         if (!trimmed) {
             closeList();
             continue;
         }
 
-        // Bullet points
         const bullet = trimmed.match(/^[-*•]\s+(.+)/);
 
         if (bullet) {
@@ -85,35 +79,27 @@ function formatBotResponse(text) {
 
         closeList();
 
-        // Headings
         if (trimmed.startsWith("### ")) {
             result.push(`<h3>${formatInline(trimmed.slice(4))}</h3>`);
-        }
-        else if (trimmed.startsWith("## ")) {
+        } else if (trimmed.startsWith("## ")) {
             result.push(`<h3>${formatInline(trimmed.slice(3))}</h3>`);
-        }
-        else if (trimmed.startsWith("# ")) {
+        } else if (trimmed.startsWith("# ")) {
             result.push(`<h3>${formatInline(trimmed.slice(2))}</h3>`);
-        }
-        else {
+        } else {
             result.push(`<p>${formatInline(trimmed)}</p>`);
         }
     }
 
     closeList();
-
     return result.join("");
 }
 
-
 // Send message
-
 async function sendMessage() {
     const message = userInput.value.trim();
 
     if (message === "" || isSending) return;
 
-    // Check question limit
     if (chatCount >= MAX_QUESTIONS) {
         const limitMessage = document.createElement("div");
         limitMessage.classList.add("bot-message");
@@ -127,21 +113,17 @@ async function sendMessage() {
     isSending = true;
     sendBtn.disabled = true;
 
-    // User message
     const messageDiv = document.createElement("div");
     messageDiv.classList.add("user-message");
     messageDiv.textContent = message;
-
     chatMessages.appendChild(messageDiv);
 
     userInput.value = "";
     chatMessages.scrollTop = chatMessages.scrollHeight;
 
-    // Thinking indicator
     const thinkingMessage = document.createElement("div");
     thinkingMessage.classList.add("thinking-message");
     thinkingMessage.textContent = "Thinking...";
-
     chatMessages.appendChild(thinkingMessage);
 
     try {
@@ -166,27 +148,22 @@ async function sendMessage() {
 
         thinkingMessage.remove();
 
-        // Increase question count after successful response
         chatCount++;
         localStorage.setItem(CHAT_COUNT_KEY, chatCount);
 
-        // Bot response
         const botMessage = document.createElement("div");
         botMessage.classList.add("bot-message");
-
         botMessage.innerHTML = formatBotResponse(
             data.answer || "Sorry, no response received."
         );
 
         chatMessages.appendChild(botMessage);
 
-        // Show remaining questions
         if (chatCount >= MAX_QUESTIONS) {
             const limitMessage = document.createElement("div");
             limitMessage.classList.add("bot-message");
             limitMessage.textContent =
                 "You have reached your maximum limit of 10 questions.";
-
             chatMessages.appendChild(limitMessage);
         }
 
@@ -194,7 +171,6 @@ async function sendMessage() {
 
     } catch (error) {
         console.error("Error:", error);
-
         thinkingMessage.remove();
 
         const errorMessage = document.createElement("div");
@@ -221,11 +197,84 @@ userInput.addEventListener("keydown", function (event) {
     }
 });
 
+// Suggested questions
 function sendSuggestion(question) {
-    document.querySelector(".suggested-questions").style.display = "none";
+    const suggestions = document.querySelector(".suggested-questions");
 
-    document.getElementById("user-input").value = question;
+    if (suggestions) {
+        suggestions.style.display = "none";
+    }
+
+    userInput.value = question;
     sendMessage();
 }
+
+// Voice input
+const SpeechRecognition =
+    window.SpeechRecognition || window.webkitSpeechRecognition;
+
+if (SpeechRecognition) {
+    const recognition = new SpeechRecognition();
+
+    recognition.lang = "en-IN";
+    recognition.continuous = false;
+    recognition.interimResults = true;
+
+    let finalTranscript = "";
+
+    micBtn.addEventListener("click", function () {
+        if (micBtn.classList.contains("listening")) {
+            recognition.stop();
+        } else {
+            finalTranscript = "";
+            recognition.lang = "en-IN";
+            recognition.start();
+        }
+    });
+
+    recognition.onstart = function () {
+        micBtn.classList.add("listening");
+        micBtn.textContent = "■";
+        micBtn.title = "Stop recording";
+    };
+
+    recognition.onresult = function (event) {
+        let interimTranscript = "";
+
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+            const transcript = event.results[i][0].transcript;
+
+            if (event.results[i].isFinal) {
+                finalTranscript += transcript + " ";
+            } else {
+                interimTranscript += transcript;
+            }
+        }
+
+        userInput.value = finalTranscript + interimTranscript;
+    };
+
+    recognition.onerror = function (event) {
+        console.error("Voice recognition error:", event.error);
+
+        if (event.error === "not-allowed") {
+            alert("Please allow microphone access in your browser.");
+        } else if (event.error !== "no-speech" && event.error !== "aborted") {
+            alert("Voice recognition failed. Please try again.");
+        }
+    };
+
+    recognition.onend = function () {
+        micBtn.classList.remove("listening");
+        micBtn.textContent = "🎤";
+        micBtn.title = "Speak";
+    };
+
+} else {
+    micBtn.disabled = true;
+    micBtn.title = "Voice recognition is not supported in this browser.";
+    alert("Voice input is not supported in this browser. Please use Chrome or Edge.");
+}
+
 
 

@@ -4,52 +4,190 @@ from urllib.parse import urljoin, urlparse
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from datetime import datetime, date 
-
+from collections import deque
+import time
 
 def load_website(url):
-    response = requests.get(url, timeout=20)
+    """Load and extract meaningful text from a website page."""
+
+    response = requests.get(
+        url,
+        timeout=30,
+        headers={
+            "User-Agent": "Mozilla/5.0"
+        }
+    )
+
     response.raise_for_status()
 
     soup = BeautifulSoup(response.text, "html.parser")
 
-    for tag in soup(["script", "style", "nav", "footer"]):
+    # Remove unwanted elements
+    for tag in soup([
+        "script",
+        "style",
+        "nav",
+        "footer",
+        "header",
+        "noscript"
+    ]):
         tag.decompose()
 
-    text = soup.get_text(separator="\n", strip=True)
-    return text
+    # Extract visible text
+    page_text = soup.get_text(
+        separator="\n",
+        strip=True
+    )
+
+    # Remove empty lines
+    lines = [
+        line.strip()
+        for line in page_text.splitlines()
+        if line.strip()
+    ]
+
+    return "\n".join(lines)
+
+
+
+
+
 
 def get_website_links(url):
-    response = requests.get(url, timeout=20)
-    response.raise_for_status()
-
-    soup = BeautifulSoup(response.text, "html.parser")
+    """Discover valid internal SCA website pages."""
 
     base_domain = urlparse(url).netloc
-    links = set()
 
-    for tag in soup.find_all("a", href=True):
-        full_url = urljoin(url, tag["href"])
-        parsed_url = urlparse(full_url)
+    excluded_paths = {
+        "/course",
+        "/courses",
+        "/upcoming-batches"
+    }
 
-        if (
-            parsed_url.scheme in ("http", "https")
-            and parsed_url.netloc == base_domain):
-            path = parsed_url.path.rstrip("/")
+    visited = set()
+    valid_urls = set()
+    queue = deque([url])
 
-            clean_url = parsed_url._replace(
-                path=path,
-                fragment=""
-            ).geturl()
+    MAX_PAGES = 500
 
-            if not path:
-                clean_url = parsed_url._replace(
-                    path="/",
+    while queue:
+
+        current_url = queue.popleft()
+
+        parsed = urlparse(current_url)
+
+        normalized_url = parsed._replace(
+            path=parsed.path.rstrip("/") or "/",
+            fragment="",
+            query=""
+        ).geturl()
+
+        if normalized_url in visited:
+            continue
+
+        if parsed.path.rstrip("/") in excluded_paths:
+            continue
+
+        if len(visited) >= MAX_PAGES:
+            raise Exception(
+                "Maximum page limit reached. Crawl incomplete."
+            )
+
+        visited.add(normalized_url)
+
+        # Request with retries
+        response = None
+        skip_page = False
+
+        for attempt in range(3):
+
+            try:
+                response = requests.get(
+                    normalized_url,
+                    timeout=30,
+                    headers={
+                        "User-Agent": "Mozilla/5.0"
+                    }
+                )
+
+                response.raise_for_status()
+                break
+
+            except requests.RequestException as e:
+
+                # Skip 404 pages
+                if (
+                    isinstance(e, requests.HTTPError)
+                    and e.response is not None
+                    and e.response.status_code == 404
+                ):
+                    print(f"Skipping 404 page: {normalized_url}")
+                    skip_page = True
+                    break
+
+                if attempt == 2:
+                    raise Exception(
+                        f"Crawl incomplete. Could not access "
+                        f"{normalized_url}: {e}"
+                    ) from e
+
+                print(
+                    f"Retry {attempt + 1}/3: {normalized_url}"
+                )
+
+                time.sleep(3)
+
+        if skip_page:
+            continue
+
+        # Skip external redirects
+        final_url = urlparse(response.url)
+
+        if final_url.netloc != base_domain:
+            print(
+                f"Skipping external redirect: {normalized_url}"
+            )
+            continue
+
+        valid_urls.add(normalized_url)
+
+        soup = BeautifulSoup(
+            response.text,
+            "html.parser"
+        )
+
+        # Discover internal links
+        for tag in soup.find_all("a", href=True):
+
+            full_url = urljoin(
+                normalized_url,
+                tag["href"]
+            )
+
+            parsed_link = urlparse(full_url)
+
+            if (
+                parsed_link.scheme in ("http", "https")
+                and parsed_link.netloc == base_domain
+            ):
+
+                clean_url = parsed_link._replace(
+                    path=parsed_link.path.rstrip("/") or "/",
+                    query="",
                     fragment=""
                 ).geturl()
 
-            links.add(clean_url)
+                if (
+                    parsed_link.path.rstrip("/") not in excluded_paths
+                    and clean_url not in visited
+                ):
+                    queue.append(clean_url)
 
-    return sorted(links)
+    print("Total valid website pages:", len(valid_urls))
+
+    return sorted(valid_urls)
+
+
 
 # def load_pdf(file_path):
 #     loader = PyPDFLoader(file_path)
@@ -116,17 +254,23 @@ def load_upcoming_batches():
 
 
 
+
 def load_all_website_data(base_url):
     all_data = []
     seen_urls = set()
 
-    # 1. Extract all website pages
+    # Discover website pages
     urls = get_website_links(base_url)
+
+    if not urls:
+        raise Exception("Website pages could not be discovered.")
+
+    failed_urls = []
 
     for url in urls:
         try:
-            # Normalize URL
             parsed_url = urlparse(url)
+
             normalized_url = parsed_url._replace(
                 path=parsed_url.path.rstrip("/") or "/",
                 fragment=""
@@ -139,27 +283,34 @@ def load_all_website_data(base_url):
 
             text = load_website(normalized_url)
 
-            if text.strip():
-                all_data.append({
-                    "content": text,
-                    "source": normalized_url
-                })
+            if not text.strip():
+                raise Exception("Page content is empty.")
 
-                print(f"Loaded: {normalized_url}")
+            all_data.append({
+                "content": text,
+                "source": normalized_url
+            })
+
+            print(f"Loaded: {normalized_url}")
 
         except Exception as e:
             print(f"Error loading {url}: {e}")
+            failed_urls.append(url)
 
-    # 2. Extract Upcoming Batches API data
-    try:
-        upcoming_batches = load_upcoming_batches()
-        all_data.extend(upcoming_batches)
-        print(f"Loaded {len(upcoming_batches)} upcoming batches.")
+    # Do not continue with an incomplete crawl
+    if failed_urls:
+        raise Exception(
+            f"Crawl incomplete. {len(failed_urls)} pages failed. "
+            "Existing Qdrant data must be preserved."
+        )
 
-    except Exception as e:
-        print(f"Error loading batches: {e}")
+    if not all_data:
+        raise Exception("No website content was collected.")
+
+    print(f"Successfully loaded {len(all_data)} website pages.")
 
     return all_data
+
 
 
 def convert_to_documents(all_data):
@@ -215,11 +366,15 @@ def split_documents(documents):
 
 if __name__ == "__main__":
 
-    batches = load_upcoming_batches()
+    print("\nTesting website crawling...")
 
-    print("Total Upcoming Batches:", len(batches))
+    try:
+        urls = get_website_links("https://scalive.in")
 
-    for batch in batches:
-        print("Batch Name:", batch["batch_name"])
-        print(batch["content"])
-        print("-" * 50)
+        print("\nTotal pages discovered:", len(urls))
+
+        for url in urls:
+            print(url)
+
+    except Exception as e:
+        print("\nCrawling failed:", e)
